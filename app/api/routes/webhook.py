@@ -3,7 +3,8 @@ import hmac
 import hashlib
 from fastapi import APIRouter, Request, HTTPException, BackgroundTasks
 from dotenv import load_dotenv
-from app.core.config import settings
+from app.api.core.config import settings
+from app.worker.celery import process_lead_payload
 
 
 router = APIRouter()

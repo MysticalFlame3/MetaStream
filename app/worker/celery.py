@@ -1,0 +1,22 @@
+import celery
+import os
+from celery import Celery
+from app.api.core.config import settings
+
+redis_url = settings.REDIS_URL
+
+celery_app = Celery(
+    "webhook_tasks",
+    broker = redis_url,
+    backend = redis_url
+)
+
+
+@celery_app.task(name="process_lead_payload")
+def process_lead_payload(payload: dict):
+    """
+    Celery Background Task: Handles the actual work asynchronously.
+    """
+    print(f"Celery Worker Processing payload: {payload}")
+    # TODO: Add logic to fetch lead data from Graph API, save to DB, and push to SSE
+    return True
