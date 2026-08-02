@@ -1,32 +1,87 @@
 import requests
 from celery.exceptions import MaxRetriesExceededError
+from sqlalchemy.exc import IntegrityError
+
 from app.api.services.meta_graph import fetch_lead
 from app.api.db.models import Leads
 from app.api.db.session import SessionLocal
+from app.worker.celery import celery_app
+from app.schemas.dlq import DLQPayload
 
 @celery_app.task(bind = True, acks_late = True, max_retries = 5, name = "process_meta_lead")
 def process_lead_payload(self, payload:dict):
     print(f"celery worker received payload")
+    
+    db = SessionLocal()
+    
     try:
         extracted_leads = []
         for entry in payload.get("entry",[]):
             for change in entry.get("changes",[]):
                 leadgen_id = change.get("value",{}).get("leadgen_id")
+                
                 if leadgen_id:
-                    lead_data = fetch_lead(leadgen_id = str(leadgen_id))
-                    extracted_leads.append(lead_data)
+                    lead_data = fetch_lead(leadgen_id=str(leadgen_id))
+                    
+                    # 1. FIX: Catch IntegrityError to handle Race Conditions safely
+                    try:
+                        new_lead = Leads(
+                            leadgen_id=str(leadgen_id),
+                            raw_lead_data=lead_data
+                        )
+                        db.add(new_lead)
+                        db.commit()
+                        print(f"✅ Successfully saved Lead {leadgen_id} to database!")
+                        extracted_leads.append(lead_data)
+                        
+                    except IntegrityError:
+                        db.rollback()
+                        print(f"⚠️ Lead {leadgen_id} already inserted by another concurrent worker. Ignoring.")
         
         if not extracted_leads:
             print("No leads found in payload")
             return True
-        return {"status": "success", "data":extracted_leads}
+            
+        return {"status": "success", "data": extracted_leads}
 
     except requests.exceptions.RequestException as exc:
         retry_delay = 2 ** self.request.retries
         print(f"HTTP fail: Retrying in {retry_delay}s...")
-        raise self.retry(exc=exc, countdown=retry_delay)
+        
+        try:
+            raise self.retry(exc=exc, countdown=retry_delay)
+        except MaxRetriesExceededError:
+            print("❌ Max Retries Exceeded! Routing to Dead Letter Queue.")
+            failed_data = DLQPayload(
+                original_payload=payload, 
+                error_reason=str(exc),
+                retry_count=self.request.retries
+            )
+            celery_app.send_task(
+                "process_dead_letter",
+                args=[failed_data.model_dump()],
+                queue="dead_letter_queue"
+            )
+            return False
 
     except Exception as e:
-        print(f"unexpected Error processing lead: {e}")
-        return False
+        print(f"Unexpected Error processing lead: {e}")
+        db.rollback()
+        raise e 
+    
+    finally:
+        db.close()
+
+
+@celery_app.task(name="process_dead_letter", queue="dead_letter_queue")
+def process_dead_letter(raw_dict: dict):
+    """
+    Dedicated consumer for the Dead Letter Queue.
+    """
+    validated_data = DLQPayload(**raw_dict)
+    
+    print(f"🛑 [DLQ Worker] Received payload that failed {validated_data.retry_count} times.")
+    print(f"🛑 [DLQ Worker] Reason: {validated_data.error_reason}")
+    print(f"🛑 [DLQ Worker] Original Data: {validated_data.original_payload}")
         
+    return True
