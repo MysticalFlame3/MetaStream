@@ -4,8 +4,7 @@ import hashlib
 from fastapi import APIRouter, Request, HTTPException, BackgroundTasks
 from dotenv import load_dotenv
 from app.api.core.config import settings
-from app.worker.celery import process_lead_payload
-
+from app.worker.tasks import process_lead_payload
 
 router = APIRouter()
 
@@ -27,12 +26,6 @@ async def verify_webhook(request: Request):
     raise HTTPException(status_code = 403, detail = "Forbidden: Invalid verify token")
     
 
-def process_lead_payload(payload: dict):
-    """
-    Background Task: Handles the actual work asynchronously.
-    """
-    print(f"Processing webhook payload in background: {payload}")
-    # TODO: Add logic to fetch lead data from Graph API, save to DB, and push to SSE
 # 3. Payload Signature Verification Function
 
 def verify_signature(signature_header: str, payload_body: bytes) -> bool:
@@ -58,10 +51,12 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
         raise HTTPException(status_code=403, detail="Forbidden: Invalid signature")
 
     try:
-        payload = await request.json()
+        import json
+        payload = json.loads(body)
     except Exception:
         raise HTTPException(status_code=400, detail="Bad Request: Invalid JSON")
     
-    background_tasks.add_task(process_lead_payload, payload)
+    # 2. TRIGGER CELERY: Run it in a threadpool so it never blocks the HTTP response!
+    background_tasks.add_task(process_lead_payload.delay, payload)
     
     return {"status": "success"}

@@ -1,4 +1,5 @@
 import requests
+import json
 from celery.exceptions import MaxRetriesExceededError
 from sqlalchemy.exc import IntegrityError
 
@@ -7,6 +8,10 @@ from app.api.db.models import Leads
 from app.api.db.session import SessionLocal
 from app.worker.celery import celery_app
 from app.schemas.dlq import DLQPayload
+from app.api.core.config import settings
+import redis
+
+redis_client = redis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
 
 @celery_app.task(bind = True, acks_late = True, max_retries = 5, name = "process_meta_lead")
 def process_lead_payload(self, payload:dict):
@@ -31,7 +36,8 @@ def process_lead_payload(self, payload:dict):
                         )
                         db.add(new_lead)
                         db.commit()
-                        print(f"✅ Successfully saved Lead {leadgen_id} to database!")
+                        print(f"Successfully saved Lead {leadgen_id} to database!")
+                        redis_client.publish("leads_channel", json.dumps(lead_data))
                         extracted_leads.append(lead_data)
                         
                     except IntegrityError:
@@ -80,8 +86,8 @@ def process_dead_letter(raw_dict: dict):
     """
     validated_data = DLQPayload(**raw_dict)
     
-    print(f"🛑 [DLQ Worker] Received payload that failed {validated_data.retry_count} times.")
-    print(f"🛑 [DLQ Worker] Reason: {validated_data.error_reason}")
-    print(f"🛑 [DLQ Worker] Original Data: {validated_data.original_payload}")
+    print(f"[DLQ Worker] Received payload that failed {validated_data.retry_count} times.")
+    print(f"[DLQ Worker] Reason: {validated_data.error_reason}")
+    print(f"[DLQ Worker] Original Data: {validated_data.original_payload}")
         
     return True
