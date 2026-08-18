@@ -20,7 +20,7 @@ async def verify_webhook(request: Request):
     token = request.query_params.get("hub.verify_token")
     challenge = request.query_params.get("hub.challenge")
 
-    if mode == "subscribe" and token == "my_secret_token":
+    if mode == "subscribe" and token == my_secret_token:
         return int(challenge)
     
     raise HTTPException(status_code = 403, detail = "Forbidden: Invalid verify token")

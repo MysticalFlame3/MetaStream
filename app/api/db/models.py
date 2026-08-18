@@ -9,7 +9,7 @@ class Leads(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     # The requirement: leadgen_id must be a UNIQUE index
-    leadgen_id = Column(String, unique=True, index=True, nullable=False)
+    leadgen_id = Column(String(255), unique=True, index=True, nullable=False)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     
     # Store the actual lead details (Name, Email, Phone) here

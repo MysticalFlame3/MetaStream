@@ -1,9 +1,18 @@
 from fastapi import FastAPI
 from app.api.routes import webhook
 from app.api.routes import stream
+from fastapi.middleware.cors import CORSMiddleware
 
-# This is the "app" instance that uvicorn is looking for
+
 app = FastAPI(title="Meta Leads Webhook PoC")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 app.include_router(webhook.router, prefix="/webhook", tags=["webhook"])
 
