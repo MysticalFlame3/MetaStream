@@ -1,7 +1,7 @@
 import os
 import hmac
 import hashlib
-from fastapi import APIRouter, Request, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Request, HTTPException
 from dotenv import load_dotenv
 from app.api.core.config import settings
 from app.worker.tasks import process_lead_payload
@@ -40,7 +40,7 @@ def verify_signature(signature_header: str, payload_body: bytes) -> bool:
 
 
 @router.post("/")
-async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
+async def receive_webhook(request: Request):
     """
     Endpoint to receive Meta Lead Webhook events.
     """
@@ -57,6 +57,6 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
         raise HTTPException(status_code=400, detail="Bad Request: Invalid JSON")
     
     # 2. TRIGGER CELERY: Run it in a threadpool so it never blocks the HTTP response!
-    background_tasks.add_task(process_lead_payload.delay, payload)
+    process_lead_payload.delay(payload)
     
     return {"status": "success"}

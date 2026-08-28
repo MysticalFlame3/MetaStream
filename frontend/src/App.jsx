@@ -10,7 +10,13 @@ function App() {
     eventSource.onmessage = (event) => {
       const newLead = JSON.parse(event.data);
       
-      setLeads((prevLeads) => [newLead, ...prevLeads]);
+      setLeads((prevLeads) => {
+        // IDEMPOTENT FIX: Check if we already received this lead ID!
+        if (prevLeads.some(lead => lead.id === newLead.id)) {
+          return prevLeads; // Ignore the duplicate
+        }
+        return [newLead, ...prevLeads]; // Add the fresh lead
+      });
     };
 
     return () => {

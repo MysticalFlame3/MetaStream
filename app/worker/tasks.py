@@ -28,7 +28,7 @@ def process_lead_payload(self, payload:dict):
                 if leadgen_id:
                     lead_data = fetch_lead(leadgen_id=str(leadgen_id))
                     
-                    # 1. FIX: Catch IntegrityError to handle Race Conditions safely
+                    # Catch IntegrityError to handle Race Conditions safely
                     try:
                         new_lead = Leads(
                             leadgen_id=str(leadgen_id),
@@ -42,7 +42,14 @@ def process_lead_payload(self, payload:dict):
                         
                     except IntegrityError:
                         db.rollback()
-                        print(f"⚠️ Lead {leadgen_id} already inserted by another concurrent worker. Ignoring.")
+                        print(f"Lead {leadgen_id}  already exists in database. Publishing to SSE anyway to ensure delivery")
+                        # THE IDEMPOTENT FIX:
+                        # Imagine Worker A successfully saves the lead to the database, 
+                        # but crashes right before publishing to Redis. 
+                        # When Worker B retries the task, it will hit this IntegrityError.
+                        # If we don't publish it here, the frontend will NEVER receive it!
+                        redis_client.publish("leads_channel", json.dumps(lead_data))
+                        extracted_leads.append(lead_data)
         
         if not extracted_leads:
             print("No leads found in payload")
@@ -57,7 +64,7 @@ def process_lead_payload(self, payload:dict):
         try:
             raise self.retry(exc=exc, countdown=retry_delay)
         except MaxRetriesExceededError:
-            print("❌ Max Retries Exceeded! Routing to Dead Letter Queue.")
+            print("Max Retries Exceeded! Routing to Dead Letter Queue.")
             failed_data = DLQPayload(
                 original_payload=payload, 
                 error_reason=str(exc),

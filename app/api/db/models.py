@@ -7,7 +7,7 @@ Base = declarative_base()
 class Leads(Base):
     __tablename__ = "leads"
 
-    id = Column(Integer, primary_key=True, index=True)
-    leadgen_id = Column(String(255), unique=True, index=True, nullable=False)
+    id = Column(Integer, primary_key=True)
+    leadgen_id = Column(String(255), unique=True, nullable=False)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     raw_lead_data = Column(JSON, nullable=False) # actual lead details (Name, Email, Phone)
